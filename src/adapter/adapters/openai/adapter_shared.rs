@@ -550,6 +550,9 @@ impl OpenAIAdapter {
 				// Tool - For now, support only tool responses
 				ChatRole::Tool => {
 					let mut last_response = None;
+					// OpenAI tool messages are text-only; images the tool produced trail as one user
+					// message of `image_url` parts so the model can still see them.
+					let mut image_parts: Vec<Value> = Vec::new();
 					for part in msg.content {
 						if let ContentPart::ToolResponse(tool_response) = part {
 							last_response = Some(messages.len());
@@ -557,7 +560,11 @@ impl OpenAIAdapter {
 								"role": "tool",
 								"content": tool_response.content,
 								"tool_call_id": tool_response.call_id,
-							}))
+							}));
+							for image in tool_response.images {
+								let image_url = image.into_url();
+								image_parts.push(json!({"type": "image_url", "image_url": {"url": image_url}}));
+							}
 						}
 					}
 					// A string content can't carry a breakpoint: the message's last response
@@ -567,6 +574,9 @@ impl OpenAIAdapter {
 						let mut values = vec![json!({"type": "text", "text": content})];
 						apply_chat_cache_breakpoint(model_iden, &mut values, "message")?;
 						messages[at]["content"] = Value::Array(values);
+					}
+					if !image_parts.is_empty() {
+						messages.push(json!({"role": "user", "content": image_parts}));
 					}
 
 					// TODO: Probably need to trace/warn that this will be ignored
